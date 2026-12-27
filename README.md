@@ -27,4 +27,4 @@ api=rest 要求 FRITZ!OS 8.20+，Smart Energy 250 必须选 REST。ain 可留空
 
 ## 来源与权利
 - [FRITZ!官方接口](https://fritz.com/en/pages/interfaces)，[Session-ID](https://fritz.com/fileadmin/user_upload/Global/Service/Schnittstellen/AVM%20Technical%20Note%20-%20Session%20ID_englisch.pdf)，[AHA HTTP Interface](https://fritz.support/resources/AHA-HTTP-Interface.pdf)，[REST 8.50 OpenAPI（包含 8.20 初版说明）](https://fritz.support/resources/SmarthomeRestApiFRITZOS85.yaml)。仅根据协议独立编写，没有复制 evcc 或厂家代码。固定 evcc 458a0261 四个 template charger/fritzdect, meter/fritzdect, meter/fritzgrid, tempsensor/fritzdect 仅核对范围，参见 docs/acceptance.md。
-- P001 cb80cab0 的 SDK 生命周期、MQTT、网络 guard、reconciliation、CI 隔离架构已按 Apache-2.0 改编复用，权利及通知在 licenses/reused-p001；新增 P017 材料的 blanket OSS 授权等待权利人确认，不在此主张，公开授权仅覆盖本次仓库。SDK v1.1.0 精确 owner grant/第三方 notices 独立保留。
+- P001 cb80cab0 的 SDK 生命周期、MQTT、网络 guard、reconciliation、CI 隔离架构已按 Apache-2.0 改编复用，权利及通知在 licenses/reused-p001；新增 P017 免费基础第一方代码已获权利人 Apache-2.0 授权，范围见 LICENSE_SCOPE.md。SDK v1.1.0 精确 owner grant/第三方 notices 独立保留。
