@@ -202,3 +202,15 @@ func TestScopedMQTTCommandAndReadback(t *testing.T) {
 		t.Fatal("control after unbind")
 	}
 }
+
+func TestControlSubackRequiresExactQoS1(t *testing.T) {
+	filter := "plugin/fritz-aha-local/devices/command/svc-actual/+"
+	for _, r := range []map[string]byte{nil, {}, {filter: 0x80}, {filter: 0}, {filter: 2}, {"other": 1}} {
+		if grantedControlQoS1(r, filter) {
+			t.Fatalf("denied or wrong filter accepted")
+		}
+	}
+	if !grantedControlQoS1(map[string]byte{filter: 1}, filter) {
+		t.Fatal("grant not accepted")
+	}
+}

@@ -426,7 +426,7 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 		t := b.client.Subscribe(filter, 1, func(client mqtt.Client, msg mqtt.Message) {
 			h.handleControlMessage(id, generation, client, msg)
 		})
-		if t.WaitTimeout(3*time.Second) && t.Error() == nil {
+		if exactCommandSubscriptionGranted(t, filter) {
 			b.controlSubscribed = true
 		} else {
 			slog.Warn("scoped plug control subscription failed")

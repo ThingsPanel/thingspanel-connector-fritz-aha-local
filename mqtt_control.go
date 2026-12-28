@@ -68,6 +68,21 @@ func decodeSwitchCommand(body []byte) (bool, error) {
 	return want, nil
 }
 
+// Paho's generic token can report nil error even when the broker SUBACK
+// denies the exact filter (QoS 0x80). Only explicit granted QoS1 arms control;
+// on denial the existing poll loop attempts the subscription again later.
+func grantedControlQoS1(result map[string]byte, filter string) bool {
+	qos, ok := result[filter]
+	return ok && qos == 1
+}
+func exactCommandSubscriptionGranted(t mqtt.Token, filter string) bool {
+	if !t.WaitTimeout(3*time.Second) || t.Error() != nil {
+		return false
+	}
+	sub, ok := t.(*mqtt.SubscribeToken)
+	return ok && grantedControlQoS1(sub.Result(), filter)
+}
+
 func (h *handler) handleControlMessage(id string, generation uint64, client mqtt.Client, msg mqtt.Message) {
 	// No queued writes: if another poll/control/reconciliation holds the state
 	// lock, drop this command rather than act after possible unbind.
