@@ -2,7 +2,7 @@
   "id": "fritz-aha-local",
   "version": "1.0.0",
   "kind": "service",
-  "description": "FRITZ! local Smart Home read-only",
+  "description": "FRITZ! P017 synthetic control candidate, test only",
   "image_id": "__IMAGE_ID__",
   "image_platform": "linux/amd64",
   "entrypoint": "/app",
@@ -25,7 +25,7 @@
     "service_plugin": {
       "name": "fritz-aha-local",
       "service_type": 2,
-      "description": "FRITZ! local Smart Home read-only",
+      "description": "FRITZ! P017 synthetic control candidate, test only",
       "config": {
         "sub_topic_prefix": "plugin/fritz-aha-local/",
         "http_address": "{alias}:{http_port}"
@@ -35,5 +35,13 @@
   },
   "identity": {
     "token_env": "TP_PLUGIN_RUNTIME_TOKEN"
+  },
+  "env_user": {
+    "FRITZ_CONTROL_ASSETS": {
+      "required": false,
+      "secret": false,
+      "description": "Isolated synthetic fixture operator authorization only",
+      "default": "{}"
+    }
   }
 }

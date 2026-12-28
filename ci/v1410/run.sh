@@ -43,7 +43,7 @@ PYDIAG
   exit "$rc"
 }
 trap finish EXIT
-note "P017 real platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
+note "P017 synthetic monitoring and control candidate platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
 note "source $(git rev-parse HEAD)"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
@@ -123,8 +123,26 @@ STAGE=official-agent-checksum
 printf '%s  %s\n' 'baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656' "$BASE/private/tp-agent-linux-amd64" | sha256sum -c --status
 chmod 700 "$BASE/private/tp-agent-linux-amd64"
 note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d029ffd16b3484ccbbcb097ff580699ccd08473656 (release plugin-connectors-v1.0.2; architecture-specific binary, no embedded VCS revision)'
-# Build only a local image. No login, push, registry publication, or marketplace calls.
-step build-local-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:local" "$REPO"
+# Build exact source then a local test-only layer with this runner's private
+# synthetic fixture trust root. Neither the test root nor test image is a release.
+# No login, external registry push, publication or marketplace calls.
+step build-local-source-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:source" "$REPO"
+mkdir -m 700 "$BASE/private/fixture-tls" "$BASE/private/fixture-image"
+step fixture-root-key openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=TP819 disposable synthetic fixture CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$BASE/private/fixture-ca.key" -out "$BASE/private/fixture-root.crt"
+step fixture-server-key openssl req -newkey rsa:2048 -nodes -subj '/CN=172.31.219.240' -keyout "$BASE/private/fixture-tls/server.key" -out "$BASE/private/fixture-server.csr"
+printf 'subjectAltName=IP:172.31.219.240\nextendedKeyUsage=serverAuth\nkeyUsage=digitalSignature,keyEncipherment\nbasicConstraints=CA:FALSE\n' > "$BASE/private/fixture-tls.ext"
+step fixture-server-cert openssl x509 -req -days 1 -in "$BASE/private/fixture-server.csr" -CA "$BASE/private/fixture-root.crt" -CAkey "$BASE/private/fixture-ca.key" -CAcreateserial -extfile "$BASE/private/fixture-tls.ext" -out "$BASE/private/fixture-tls/server.crt"
+cp "$BASE/private/fixture-root.crt" "$BASE/private/fixture-image/lab-fixture.crt"
+chmod 755 "$BASE/private/fixture-tls"
+chmod 644 "$BASE/private/fixture-tls/server.crt" "$BASE/private/fixture-tls/server.key"
+cat > "$BASE/private/fixture-image/Dockerfile" <<EOF
+FROM $TP819_PROJECT-p017:source
+USER root
+COPY lab-fixture.crt /usr/local/share/ca-certificates/tp819-fixture.crt
+RUN update-ca-certificates
+USER 10001
+EOF
+step build-local-test-ca-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:local" "$BASE/private/fixture-image"
 STAGE=image-policy
 IMAGE=$(docker image inspect "$TP819_PROJECT-p017:local" --format '{{.Id}}')
 [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -145,9 +163,10 @@ step lab-sign-catalog python3 tools/plugin_catalog.py publish --key "$BASE/priva
 step lab-verify-catalog python3 tools/plugin_catalog.py verify --trust-root "$BASE/private/trust/lab-only-root.pem" --catalog "$BASE/private/catalog/plugin-catalog.json"
 # Simulator has no exposed port; P017's egress allowlist is this one /32 fixture.
 step build-simulator env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$BASE/private/simulator" "$CI/simulator.go"
+step build-scoped-acl-probe env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$REPO" build -trimpath -o "$BASE/private/p017-acl-probe" ./ci/v1410/aclprobe
 # Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture-tls,target=/fixture-tls,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.
@@ -161,14 +180,30 @@ if ((install_rc)); then exit "$install_rc"; fi
 note 'PASS official API install state enabled; not merely a health probe'
 step actual-tenant-discovery-bind python3 "$CI/p017_bind.py"
 step refresh-broker-scope python3 tools/scope_sync.py once --stack-dir "$PWD"
-STAGE=actual-readback-unbind
+STAGE=actual-baseline-readback
 set +e
-python3 "$CI/readback.py" > "$BASE/private/readback.log" 2>&1
+python3 "$CI/readback.py" baseline > "$BASE/private/readback.log" 2>&1
 readback_rc=$?
 set -e
-# Accept only the exact, fixed test-gate lines; no raw API payloads or tracebacks.
-grep -E '^(PASS|FAIL_GATE) (AHA|REST|REST2|RESTPLUG) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API|unbound device discovery)$' "$BASE/private/readback.log" >> "$E" || true
+grep -E '^(PASS|FAIL_GATE) (AHA|AHA_DENIED|REST|REST2|RESTPLUG) (bound device discovery|exact current values through tenant API|exact history data through tenant API|online through tenant API)$' "$BASE/private/readback.log" >> "$E" || true
 if ((readback_rc)); then exit "$readback_rc"; fi
-note 'PASS actual-readback-unbind'
-note 'PASS all four fixture profiles: real tenant discovery and device binding, current & history data, online status, unbind verified'
-note 'PASS PLATFORM ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'
+note 'PASS actual-baseline-readback'
+STAGE=actual-native-control
+set +e
+python3 "$CI/p017_control.py" > "$BASE/private/control.log" 2>&1
+control_rc=$?
+set -e
+# Only fixed gate labels from the committed harness; no tokens, raw vendor/API data.
+grep -E '^(START|PASS|FAIL_GATE) CONTROL [a-zA-Z0-9 -]+$' "$BASE/private/control.log" >> "$E" || true
+if ((control_rc)); then exit "$control_rc"; fi
+note 'PASS actual-native-control'
+STAGE=actual-unbind
+set +e
+python3 "$CI/readback.py" unbind > "$BASE/private/unbind.log" 2>&1
+unbind_rc=$?
+set -e
+grep -E '^(PASS|FAIL_GATE) ((AHA|AHA_DENIED|REST|REST2|RESTPLUG) unbound device discovery|CONTROL [a-zA-Z0-9 -]+)$' "$BASE/private/unbind.log" >> "$E" || true
+if ((unbind_rc)); then exit "$unbind_rc"; fi
+note 'PASS actual-unbind'
+note 'PASS five synthetic fixture profiles: real tenant discovery and binding, current/history, online and unbind'
+note 'PASS PLATFORM CONTROL CANDIDATE ACCEPTANCE (synthetic-device test); physical hardware and formal release NOT tested'

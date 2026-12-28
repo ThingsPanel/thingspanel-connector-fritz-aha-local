@@ -139,6 +139,12 @@ func TestScopedMQTTCommandAndReadback(t *testing.T) {
 	if e := h.OnDeviceAdd(ctx, sdk.DeviceAddRequest{DeviceID: "binding-1", AccessToken: "fixture-token", DeviceConfig: config}); e != nil {
 		t.Fatal(e)
 	}
+	// Pre-seed a valid looking retained command before the exact subscription.
+	// The broker delivers it with RETAIN set; it must never reach the vendor.
+	stale := peer.Publish("plugin/fritz-aha-local/devices/command/svc-actual/stale-before-subscribe", 1, true, []byte(`{"method":"set_switch","params":{"switch_state":true}}`))
+	if !stale.WaitTimeout(2*time.Second) || stale.Error() != nil {
+		t.Fatal("retained fixture seed")
+	}
 	h.mu.Lock()
 	e = h.publishLocked("binding-1", h.bound["binding-1"], map[string]any{"switch_state": false}, true)
 	subscribed := h.bound["binding-1"].controlSubscribed
@@ -146,6 +152,16 @@ func TestScopedMQTTCommandAndReadback(t *testing.T) {
 	if e != nil || !subscribed {
 		t.Fatal("scoped subscribe", e)
 	}
+	time.Sleep(150 * time.Millisecond)
+	if writes.Load() != 0 {
+		t.Fatal("retained command reached vendor")
+	}
+	select {
+	case r := <-responses:
+		t.Fatal("retained command generated receipt", r)
+	default:
+	}
+
 	send := func(id, topic, stringPayload string, retain bool) {
 		t.Helper()
 		tok := peer.Publish("plugin/fritz-aha-local/devices/command/"+topic+"/"+id, 1, retain, []byte(stringPayload))

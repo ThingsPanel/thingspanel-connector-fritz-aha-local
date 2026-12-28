@@ -2,9 +2,11 @@
 """Assert actual product API data, not simulator or direct broker reads."""
 from lab_api import *
 from math import isclose
+import sys
+import subprocess
 admin, tenant=init()
 state=read_private('p017-bound-ids.json')
-assert set(state)=={'AHA','REST','REST2','RESTPLUG'}
+assert set(state)=={'AHA','AHA_DENIED','REST','REST2','RESTPLUG'}
 
 def equal_number(v,w):
     if isinstance(w,bool): return isinstance(v,bool) and v==w
@@ -48,14 +50,24 @@ def online(info):
     status=api('GET','/api/v1/device/online/status/'+info['device_id'],tenant)
     return status.get('is_online')==1 and status.get('device_status')==1
 
-for task,info in state.items():
-    wait_for(task+' bound device discovery',lambda:discovered(info,True))
-    wait_for(task+' exact current values through tenant API',lambda:current(info))
-    wait_for(task+' exact history data through tenant API',lambda:history(info))
-    wait_for(task+' online through tenant API',lambda:online(info))
-# All device IDs here were created by this run in the fresh, isolated test tenant.
-# Official deletion removes the test binding; validate independent discovery reports unbound.
-for task,info in state.items():
-    api('DELETE','/api/v1/device/'+info['device_id'],tenant)
-    wait_for(task+' unbound device discovery',lambda:discovered(info,False),90)
-print('PASS all expected current/history/online/unbind gates')
+if sys.argv[1:] == ['baseline']:
+    for task,info in state.items():
+        wait_for(task+' bound device discovery',lambda:discovered(info,True))
+        wait_for(task+' exact current values through tenant API',lambda:current(info))
+        wait_for(task+' exact history data through tenant API',lambda:history(info))
+        wait_for(task+' online through tenant API',lambda:online(info))
+    print('PASS all expected initial current/history/online gates')
+elif sys.argv[1:] == ['unbind']:
+    for task,info in state.items():
+        api('DELETE','/api/v1/device/'+info['device_id'],tenant)
+        wait_for(task+' unbound device discovery',lambda:discovered(info,False),90)
+    print('PASS all expected unbind gates')
+    # Native broker grant refresh is bounded (stock v1.4.9 rechecks at 5s).
+    # After actual deletion and discovery unbind, allow scope sync and verify
+    # the previously valid synthetic device credential can no longer connect.
+    time.sleep(12)
+    probe=read_private('p017-acl-probe.private.json')
+    probe['mode']='revoked'
+    subprocess.run([str(ROOT.parent/'private'/'p017-acl-probe')],input=json.dumps(probe),text=True,check=True)
+else:
+    raise RuntimeError('baseline or unbind phase required')
