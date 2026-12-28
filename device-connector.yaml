@@ -4,9 +4,9 @@ metadata:
   name: fritz-aha-local
   displayName: "FRITZ! 本地智能设备（只读）"
   connectorKey: fritz-aha-local
-  version: "1.0.0"
+  version: "1.0.1"
 spec:
-  image: registry.example.com/thingspanel/fritz-aha-local:1.0.0
+  image: registry.example.com/thingspanel/fritz-aha-local:1.0.1
   httpPort: 9001
   healthCheckPath: /health
   mqttTopicPrefix: "plugin/fritz-aha-local/"
@@ -18,7 +18,7 @@ spec:
     LOG_LEVEL: "info"
     SERVICE_SYNC_INTERVAL: "60s"
     # Operator must replace with actual approved device/API target CIDRs.
-    FRITZ_ALLOWED_CIDRS: "192.0.2.10/32"
+    FRITZ_ALLOWED_CIDRS: ""
   resources:
     cpuRequest: "100m"
     memoryRequest: "64Mi"
