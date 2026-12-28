@@ -109,14 +109,16 @@ for task,mode,ain,expected in [
         # API returns device rows; save only IDs, never vouchers.
         if isinstance(result,list) and len(result)==1:d=result[0]
         else:
-            rows=api('GET','/api/v1/device/list',tenant,query={'name':'TP819-LAB-'+task,'page':1,'page_size':10})
+            rows=api('GET','/api/v1/device',tenant,query={'name':'TP819-LAB-'+task,'page':1,'page_size':10})
             hits=[r for r in rows['list'] if r.get('name')=='TP819-LAB-'+task]
             assert len(hits)==1
             d=hits[0]
         assert d.get('id');done()
         mark(task+' actual platform number')
-        rows=api('GET','/api/v1/device/list',tenant,query={'name':'TP819-LAB-'+task,'page':1,'page_size':10})
-        hits=[x for x in rows['list'] if x.get('id')==d['id']]
-        assert len(hits)==1 and hits[0].get('device_number'),'actual platform device number absent'
-        persist(task,{'device_id':d['id'],'device_number':device['device_number'],'platform_number':hits[0]['device_number'],'expected':expected}); print(task,'Actual platform bound device',d['id']);done()
+        # The official /device/list route is an unbound gateway/subdevice
+        # selector returning an array, NOT a paginated tenant-device lookup.
+        # Fetch the authenticated exact bound UUID from the official detail API.
+        detail=api('GET','/api/v1/device/detail/'+d['id'],tenant)
+        assert isinstance(detail,dict) and detail.get('id')==d['id'] and detail.get('device_number'),'actual platform device number absent'
+        persist(task,{'device_id':d['id'],'device_number':device['device_number'],'platform_number':detail['device_number'],'expected':expected}); print(task,'Actual platform bound device',d['id']);done()
 print('BIND COMPLETE')
