@@ -28,28 +28,40 @@ type pollState struct {
 	err      error
 }
 type binding struct {
-	config     pollConfig
-	raw        map[string]any
-	token      string
-	remoteID   string
-	generation uint64
-	lastSeq    uint64
-	client     mqtt.Client
+	config            pollConfig
+	raw               map[string]any
+	token             string
+	remoteID          string
+	generation        uint64
+	lastSeq           uint64
+	platformNumber    string
+	controlSubscribed bool
+	controlCtx        context.Context
+	controlCancel     context.CancelFunc
+	client            mqtt.Client
 }
 type handler struct {
-	allowedCIDRs    []*net.IPNet
-	info            sdk.ConnectorInfo
-	mu              sync.Mutex
-	bound           map[string]*binding
-	states          map[string]*pollState
-	active          map[string]bool
-	reconcile       chan struct{}
-	nextGeneration  uint64
-	publishOverride func(string, string, map[string]any, bool) error
+	allowedCIDRs          []*net.IPNet
+	info                  sdk.ConnectorInfo
+	mu                    sync.Mutex
+	bound                 map[string]*binding
+	states                map[string]*pollState
+	active                map[string]bool
+	reconcile             chan struct{}
+	nextGeneration        uint64
+	controlAssets         map[string]ControlAsset
+	controlFreshUntil     time.Time
+	controlVerifyCtx      context.Context
+	controlVerifyCancel   context.CancelFunc
+	controlSeen           map[string]bool
+	controlLast           time.Time
+	controlInFlight       bool
+	controlClientOverride func(pollConfig) *http.Client
+	publishOverride       func(string, string, map[string]any, bool) error
 }
 
 func newHandler(info sdk.ConnectorInfo) *handler {
-	return &handler{info: info, bound: map[string]*binding{}, states: map[string]*pollState{}, active: map[string]bool{}, reconcile: make(chan struct{}, 1)}
+	return &handler{info: info, bound: map[string]*binding{}, states: map[string]*pollState{}, active: map[string]bool{}, reconcile: make(chan struct{}, 1), controlSeen: map[string]bool{}}
 }
 func value(m map[string]any, key string) string { s, _ := m[key].(string); return strings.TrimSpace(s) }
 func marshal(v any) string                      { b, _ := json.Marshal(v); return string(b) }
@@ -64,8 +76,8 @@ func clone(m map[string]any) map[string]any {
 	return out
 }
 func (h *handler) FormConfig(context.Context) (sdk.FormConfig, error) {
-	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "FRITZ! 本地只读采集", "properties": map[string]any{
-		"endpoint": map[string]any{"type": "string", "title": "FRITZ!Box URL"}, "username": map[string]any{"type": "string", "title": "用户名"}, "password": map[string]any{"type": "string", "title": "密码", "inputType": "password"}, "api": map[string]any{"type": "string", "enum": []string{"aha", "rest"}, "title": "接口（REST 需 FRITZ!OS 8.20+）"}, "ain": map[string]any{"type": "string", "title": "可选 AIN/UID 精确过滤"}, "interval_seconds": map[string]any{"type": "integer", "minimum": 10, "default": 30}}, "required": []string{"endpoint", "username", "password", "api"}}, UISchema: map[string]any{"password": map[string]any{"ui:widget": "password"}}}, nil
+	return sdk.FormConfig{Schema: map[string]any{"type": "object", "title": "FRITZ! 本地采集（受控插座可选）", "properties": map[string]any{
+		"endpoint": map[string]any{"type": "string", "title": "FRITZ!Box URL"}, "username": map[string]any{"type": "string", "title": "用户名"}, "password": map[string]any{"type": "string", "title": "密码", "inputType": "password"}, "api": map[string]any{"type": "string", "enum": []string{"aha", "rest"}, "title": "接口（REST 需 FRITZ!OS 8.20+）"}, "ain": map[string]any{"type": "string", "title": "可选 AIN/UID 精确过滤"}, "enable_switch_control": map[string]any{"type": "boolean", "title": "允许经操作员授权的 AHA 插座开关（非关键负载）", "default": false}, "interval_seconds": map[string]any{"type": "integer", "minimum": 10, "default": 30}}, "required": []string{"endpoint", "username", "password", "api"}}, UISchema: map[string]any{"password": map[string]any{"ui:widget": "password"}}}, nil
 }
 func (h *handler) FormConfigFor(ctx context.Context, req sdk.FormConfigRequest) (sdk.FormConfig, error) {
 	if req.FormType == "CFG" {
@@ -167,7 +179,7 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	}
 	var found []sdk.DiscoveredDevice
 	for _, s := range samples {
-		desc := "FRITZ! Smart Home read-only"
+		desc := "FRITZ! Smart Home monitoring; control requires separately verified opt-in asset authorization"
 		if s.Err != nil {
 			desc += "; mapping incomplete"
 		}
@@ -220,11 +232,15 @@ func (h *handler) OnDeviceAdd(_ context.Context, req sdk.DeviceAddRequest) error
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if old := h.bound[req.DeviceID]; old != nil && old.client != nil {
-		old.client.Disconnect(100)
+	if old := h.bound[req.DeviceID]; old != nil {
+		old.controlCancel()
+		if old.client != nil {
+			old.client.Disconnect(100)
+		}
 	}
 	h.nextGeneration++
-	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, token: req.AccessToken, generation: h.nextGeneration}
+	controlCtx, controlCancel := context.WithCancel(context.Background())
+	h.bound[req.DeviceID] = &binding{config: c, raw: clone(req.DeviceConfig), remoteID: remote, platformNumber: value(req.DeviceConfig, "platform_device_number"), controlCtx: controlCtx, controlCancel: controlCancel, token: req.AccessToken, generation: h.nextGeneration}
 	return nil
 }
 func (h *handler) OnConfigUpdate(ctx context.Context, req sdk.ConfigUpdateRequest) error {
@@ -243,8 +259,11 @@ func (h *handler) OnConfigUpdate(ctx context.Context, req sdk.ConfigUpdateReques
 func (h *handler) OnDeviceDelete(_ context.Context, req sdk.DeviceDeleteRequest) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if old := h.bound[req.DeviceID]; old != nil && old.client != nil {
-		old.client.Disconnect(100)
+	if old := h.bound[req.DeviceID]; old != nil {
+		old.controlCancel()
+		if old.client != nil {
+			old.client.Disconnect(100)
+		}
 	}
 	delete(h.bound, req.DeviceID)
 	return nil
@@ -271,6 +290,7 @@ func (h *handler) clearBindings() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for id, b := range h.bound {
+		b.controlCancel()
 		if b.client != nil {
 			b.client.Disconnect(100)
 		}
@@ -390,7 +410,7 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			b.client.Disconnect(100)
 			b.client = nil
 		}
-		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("fritz-aha-local-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false)
+		opts := mqtt.NewClientOptions().AddBroker(h.info.MQTTBroker).SetClientID("fritz-aha-local-" + id).SetUsername(b.token).SetConnectTimeout(5 * time.Second).SetAutoReconnect(false).SetCleanSession(true).SetOrderMatters(false)
 		c := mqtt.NewClient(opts)
 		tok := c.Connect()
 		if !tok.WaitTimeout(6*time.Second) || tok.Error() != nil {
@@ -398,6 +418,19 @@ func (h *handler) publishLocked(id string, b *binding, payload map[string]any, o
 			return errors.New("MQTT connect failed")
 		}
 		b.client = c
+		b.controlSubscribed = false
+	}
+	if !b.controlSubscribed && controlAuthorized(h.controlAssets, id, b) && safeTopicPart(b.platformNumber) && h.info.ServiceIdentifier == "fritz-aha-local" {
+		filter := "plugin/fritz-aha-local/devices/command/" + b.platformNumber + "/+"
+		generation := b.generation
+		t := b.client.Subscribe(filter, 1, func(client mqtt.Client, msg mqtt.Message) {
+			h.handleControlMessage(id, generation, client, msg)
+		})
+		if exactCommandSubscriptionGranted(t, filter) {
+			b.controlSubscribed = true
+		} else {
+			slog.Warn("scoped plug control subscription failed")
+		}
 	}
 	send := func(topic string, msg []byte) error {
 		t := b.client.Publish(topic, 1, false, msg)

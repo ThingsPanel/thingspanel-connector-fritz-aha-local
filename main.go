@@ -26,6 +26,12 @@ func main() {
 	}
 	h := newHandler(info)
 	h.allowedCIDRs = allowed
+	assets, err := parseControlAssets(os.Getenv("FRITZ_CONTROL_ASSETS"))
+	if err != nil {
+		slog.Error("invalid FRITZ_CONTROL_ASSETS")
+		os.Exit(1)
+	}
+	h.controlAssets = assets
 	server := sdk.NewServer(info, h)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
