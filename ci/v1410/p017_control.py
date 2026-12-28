@@ -2,6 +2,7 @@
 """Actual authenticated stock platform command API. Only disposable simulated AHA plugs."""
 from lab_api import *
 import ssl
+from runtime_contract import assert_contract
 import sys
 import subprocess
 
@@ -46,7 +47,7 @@ def install_config(assets):
     path='/api/v1/plugin/installs/'+install['id']
     begin('official install config API')
     old=api('GET',path,admin)
-    values={'FRITZ_CONTROL_ASSETS':json.dumps(assets,separators=(',',':'))}
+    values={'FRITZ_ALLOWED_CIDRS':'172.31.219.240/32','FRITZ_CONTROL_ASSETS':json.dumps(assets,separators=(',',':'))}
     row=api('PUT',path+'/config',admin,{'config':values})
     newgen=row.get('generation')
     assert row['id']==install['id'] and newgen is not None
@@ -54,9 +55,10 @@ def install_config(assets):
         latest=api('GET',path,admin)
         if latest.get('state')=='failed':
             raise AssertionError('official config update failed')
-        return (latest.get('state')=='enabled' and latest.get('config',{}).get('FRITZ_CONTROL_ASSETS')==values['FRITZ_CONTROL_ASSETS']
+        return (latest.get('state')=='enabled' and latest.get('config',{}).get('FRITZ_CONTROL_ASSETS')==values['FRITZ_CONTROL_ASSETS'] and latest.get('config',{}).get('FRITZ_ALLOWED_CIDRS')==values['FRITZ_ALLOWED_CIDRS']
                 and latest.get('generation',0)>old.get('generation',0))
     wait_gate('official site configuration applied',enabled,180)
+    assert_contract(assets)
 
 def send(device,want,key,token=tenant):
     response=api('POST','/api/v1/command/datas/pub',token,{

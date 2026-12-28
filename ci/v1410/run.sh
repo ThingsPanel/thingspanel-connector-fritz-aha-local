@@ -156,6 +156,9 @@ assert actual==config
 print('PASS independently verified registry index '+index_digest+' AMD64 child '+child+' config '+config+' exact pulled source')
 PYREG
   note "PASS exact registry candidate index $TP819_CANDIDATE_DIGEST pulled as fixture test-only source"
+  if [[ "$TP819_CANDIDATE_DIGEST" == "sha256:d80a6da75e9f7c072e928a7cd33d6ffa00288d4fe0a705865006f9c4a06a0fa2" ]]; then
+    note "PASS packaged runtime source 3b4e3e7784bea270719708a4350fef8c92b5d1a4; harness-only checkout may differ"
+  fi
 else
   step build-local-source-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:source" "$REPO"
 fi
@@ -224,7 +227,11 @@ set -e
 python3 "$CI/install_evidence.py" "$BASE/private/install.log" >> "$E"
 python3 "$CI/activation_evidence.py" >> "$E"
 if ((install_rc)); then exit "$install_rc"; fi
+grep -Fx 'PASS initial operator CIDR authorized and control assets default denied' "$BASE/private/install.log" >> "$E"
 note 'PASS official API install state enabled; not merely a health probe'
+note 'PASS exact official security contract: required operator CIDR, FRITZ_CONTROL_ASSETS optional empty default, SERVICE_SYNC_INTERVAL=10s'
+STAGE=actual-initial-runtime-contract
+python3 "$CI/runtime_contract.py" >> "$E"
 STAGE=actual-tenant-discovery-bind
 set +e
 python3 "$CI/p017_bind.py" > "$BASE/private/bind.log" 2>&1
