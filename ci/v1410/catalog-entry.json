@@ -1,6 +1,6 @@
 {
   "id": "fritz-aha-local",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "kind": "service",
   "description": "FRITZ! P017 synthetic control candidate, test only",
   "image_id": "__IMAGE_ID__",

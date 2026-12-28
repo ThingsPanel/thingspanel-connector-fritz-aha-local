@@ -179,7 +179,7 @@ func (h *handler) ListDevices(ctx context.Context, req sdk.DeviceListRequest) (s
 	}
 	var found []sdk.DiscoveredDevice
 	for _, s := range samples {
-		desc := "FRITZ! Smart Home read-only"
+		desc := "FRITZ! Smart Home monitoring; control requires separately verified opt-in asset authorization"
 		if s.Err != nil {
 			desc += "; mapping incomplete"
 		}

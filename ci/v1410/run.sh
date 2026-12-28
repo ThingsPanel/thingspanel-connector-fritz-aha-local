@@ -126,7 +126,50 @@ note 'PASS official unmodified linux/amd64 Agent SHA256 baf9c6f92c012e97fe4797d0
 # Build exact source then a local test-only layer with this runner's private
 # synthetic fixture trust root. Neither the test root nor test image is a release.
 # No login, external registry push, publication or marketplace calls.
-step build-local-source-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:source" "$REPO"
+if [[ -n "${TP819_CANDIDATE_DIGEST:-}" ]]; then
+  STAGE=exact-published-candidate-source
+  [[ "$TP819_CANDIDATE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+  REF="ghcr.io/thingspanel/thingspanel-connector-fritz-aha-local@$TP819_CANDIDATE_DIGEST"
+  step pull-exact-candidate docker pull --platform linux/amd64 "$REF"
+  step tag-test-source-layer docker tag "$REF" "$TP819_PROJECT-p017:source"
+  STAGE=exact-registry-child-config
+  python3 - "$TP819_CANDIDATE_DIGEST" "$TP819_PROJECT-p017:source" <<'PYREG' >> "$E"
+import hashlib,json,re,subprocess,sys,urllib.parse,urllib.request
+repo='thingspanel/thingspanel-connector-fritz-aha-local'
+index_digest=sys.argv[1]
+url='https://ghcr.io/token?'+urllib.parse.urlencode({'service':'ghcr.io','scope':'repository:'+repo+':pull'})
+with urllib.request.urlopen(url,timeout=20) as r: token=json.load(r)['token']
+accept=', '.join(('application/vnd.oci.image.index.v1+json','application/vnd.docker.distribution.manifest.list.v2+json','application/vnd.oci.image.manifest.v1+json','application/vnd.docker.distribution.manifest.v2+json'))
+def get(digest):
+    assert re.fullmatch(r'sha256:[0-9a-f]{64}',digest)
+    req=urllib.request.Request('https://ghcr.io/v2/'+repo+'/manifests/'+digest,headers={'Authorization':'Bearer '+token,'Accept':accept})
+    with urllib.request.urlopen(req,timeout=30) as r: raw=r.read(2**20); assert r.headers.get('Docker-Content-Digest')==digest
+    assert 'sha256:'+hashlib.sha256(raw).hexdigest()==digest
+    return json.loads(raw)
+index=get(index_digest)
+assert sorted((m['platform']['os'],m['platform']['architecture']) for m in index['manifests'])==[('linux','amd64'),('linux','arm64')]
+child=next(m['digest'] for m in index['manifests'] if m['platform']['architecture']=='amd64')
+config=get(child)['config']['digest']
+assert re.fullmatch(r'sha256:[0-9a-f]{64}',config)
+actual=subprocess.check_output(['docker','image','inspect',sys.argv[2],'--format','{{.Id}}'],text=True).strip()
+assert actual==config
+print('PASS independently verified registry index '+index_digest+' AMD64 child '+child+' config '+config+' exact pulled source')
+PYREG
+  note "PASS exact registry candidate index $TP819_CANDIDATE_DIGEST pulled as fixture test-only source"
+else
+  step build-local-source-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:source" "$REPO"
+fi
+STAGE=exact-source-image-policy
+python3 - "$TP819_PROJECT-p017:source" <<'PYSOURCE' > "$BASE/private/source-image-policy.log" 2>&1
+import json,subprocess,sys
+i=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]
+assert i['Os']=='linux' and i['Architecture']=='amd64'
+c=i['Config']
+assert c['User']=='65534:65534' and c['Entrypoint']==['/app'] and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+PYSOURCE
+SOURCE_IMAGE_ID=$(docker image inspect "$TP819_PROJECT-p017:source" --format '{{.Id}}')
+[[ "$SOURCE_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+note "PASS source image config $SOURCE_IMAGE_ID explicit UID/GID 65534:65534 entrypoint /app"
 mkdir -m 700 "$BASE/private/fixture-tls" "$BASE/private/fixture-image"
 step fixture-root-key openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=TP819 disposable synthetic fixture CA' -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$BASE/private/fixture-ca.key" -out "$BASE/private/fixture-root.crt"
 step fixture-server-key openssl req -newkey rsa:2048 -nodes -subj '/CN=172.31.219.240' -keyout "$BASE/private/fixture-tls/server.key" -out "$BASE/private/fixture-server.csr"
@@ -140,18 +183,22 @@ FROM $TP819_PROJECT-p017:source
 USER root
 COPY lab-fixture.crt /usr/local/share/ca-certificates/tp819-fixture.crt
 RUN update-ca-certificates
-USER 10001
+USER 65534:65534
 EOF
 step build-local-test-ca-image docker build --platform linux/amd64 -t "$TP819_PROJECT-p017:local" "$BASE/private/fixture-image"
 STAGE=image-policy
 IMAGE=$(docker image inspect "$TP819_PROJECT-p017:local" --format '{{.Id}}')
 [[ "$IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
-python3 - "$IMAGE" <<'PY' > "$BASE/private/image-policy.log" 2>&1
+python3 - "$IMAGE" "$SOURCE_IMAGE_ID" <<'PY' > "$BASE/private/image-policy.log" 2>&1
 import json,subprocess,sys
-x=json.loads(subprocess.check_output(['docker','image','inspect',sys.argv[1]]))[0]; assert x['Os']=='linux' and x['Architecture']=='amd64'
-c=x['Config']; assert not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+def inspect(ref):return json.loads(subprocess.check_output(['docker','image','inspect',ref]))[0]
+x=inspect(sys.argv[1]); base=inspect(sys.argv[2]); assert x['Os']=='linux' and x['Architecture']=='amd64'
+c=x['Config']; assert c['User']=='65534:65534' and c['Entrypoint']==['/app'] and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
+# Exactly preserve all original source image layers, app, and nonroot user; only
+# the fixture trust overlay is added in the disposable candidate acceptance.
+layers=base['RootFS']['Layers']; assert x['RootFS']['Layers'][:len(layers)]==layers and len(x['RootFS']['Layers'])>len(layers)
 PY
-note "PASS local image $IMAGE linux/amd64; no labels/volumes/onbuild"
+note "PASS local fixture-CA only overlay config $IMAGE linux/amd64 preserves all source layers and UID/GID; no labels/volumes/onbuild"
 # Signed operator catalog with a unique key for this disposable runner only.
 step lab-signing-key openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$BASE/private/trust/lab-only-key.pem"
 step lab-public-root openssl pkey -in "$BASE/private/trust/lab-only-key.pem" -pubout -out "$BASE/private/trust/lab-only-root.pem"

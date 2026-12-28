@@ -2,11 +2,11 @@ apiVersion: device-connector/v1alpha1
 kind: DeviceConnectorManifest
 metadata:
   name: fritz-aha-local
-  displayName: "FRITZ! 本地智能设备（只读）"
+  displayName: "FRITZ! 本地智能设备监测与授权插座控制"
   connectorKey: fritz-aha-local
-  version: "1.0.0"
+  version: "1.0.2"
 spec:
-  image: registry.example.com/thingspanel/fritz-aha-local:1.0.0
+  image: registry.example.com/thingspanel/fritz-aha-local:1.0.2
   httpPort: 9001
   healthCheckPath: /health
   mqttTopicPrefix: "plugin/fritz-aha-local/"
@@ -19,8 +19,8 @@ spec:
     SERVICE_SYNC_INTERVAL: "60s"
     # Operator must replace with actual approved device/API target CIDRs.
     FRITZ_ALLOWED_CIDRS: "192.0.2.10/32"
-    # Candidate-only: explicit per-platform-binding asset authorization.
-    FRITZ_CONTROL_ASSETS: ""
+    # Default disabled: operator-maintained exact binding asset authorization.
+    FRITZ_CONTROL_ASSETS: "{}"
   resources:
     cpuRequest: "100m"
     memoryRequest: "64Mi"
