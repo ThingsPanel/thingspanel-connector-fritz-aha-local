@@ -74,3 +74,9 @@ func makeHTTPClient(c pollConfig, networks ...*net.IPNet) *http.Client {
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
+
+func makeControlClient(c pollConfig, networks ...*net.IPNet) *http.Client {
+	client := makeHTTPClient(c, networks...)
+	client.Transport.(*http.Transport).DisableKeepAlives = true
+	return client
+}

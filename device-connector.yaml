@@ -19,6 +19,8 @@ spec:
     SERVICE_SYNC_INTERVAL: "60s"
     # Operator must replace with actual approved device/API target CIDRs.
     FRITZ_ALLOWED_CIDRS: "192.0.2.10/32"
+    # Candidate-only: explicit per-platform-binding asset authorization.
+    FRITZ_CONTROL_ASSETS: ""
   resources:
     cpuRequest: "100m"
     memoryRequest: "64Mi"

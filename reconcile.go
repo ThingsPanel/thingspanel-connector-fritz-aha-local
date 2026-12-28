@@ -43,6 +43,12 @@ func startReconciliation(ctx context.Context, platform *sdk.PlatformClient, h *h
 }
 
 func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler) error {
+	h.mu.Lock()
+	h.controlFreshUntil = time.Time{}
+	if h.controlVerifyCancel != nil {
+		h.controlVerifyCancel()
+	}
+	h.mu.Unlock()
 	raw, err := platform.ServiceAccessList(ctx)
 	if err != nil {
 		return err
@@ -74,6 +80,12 @@ func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler
 			// The outer device_number is platform-assigned (svc-...). Do not
 			// substitute it for the original external number or remote ID.
 			delete(cfg, "device_number")
+			delete(cfg, "platform_device_number")
+			delete(cfg, "platform_active")
+			cfg["platform_active"] = value(dev, "is_enabled") == "enabled" && value(dev, "activate_flag") == "active"
+			if n, ok := dev["device_number"].(string); ok && safeTopicPart(n) {
+				cfg["platform_device_number"] = n
+			}
 			if n := value(protocol, "device_number"); n != "" {
 				cfg["device_number"] = n
 			}
@@ -98,6 +110,10 @@ func reconcileOnce(ctx context.Context, platform *sdk.PlatformClient, h *handler
 			_ = h.OnDeviceDelete(ctx, sdk.DeviceDeleteRequest{DeviceID: id})
 		}
 	}
+	h.mu.Lock()
+	h.controlFreshUntil = time.Now().Add(75 * time.Second)
+	h.controlVerifyCtx, h.controlVerifyCancel = context.WithCancel(context.Background())
+	h.mu.Unlock()
 	return nil
 }
 

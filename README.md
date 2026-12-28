@@ -1,5 +1,7 @@
 # ThingsPanel FRITZ! local Smart Home connector (TP-819-v2 P017)
 
+本地控制候选分支（未发布）说明见 [docs/control-candidate.md](docs/control-candidate.md)；现有正式版本保持只读。
+
 免费策略，FRITZ!Box 本地只读采集，不向插座或充电设备下发开关动作。兼容 SDK v1.1.0 服务插件模式。AHA HTTP 使用官方 getdevicelistinfos XML；FRITZ!OS 8.20+ REST 使用官方 /api/v0/smarthome/overview/units JSON，分别提供供电与馈电 unit（不臆造净功率或累计值）。Session ID 采用登录 challenge-response (PBKDF2-SHA256，旧固件使用 MD5 兼容模式)，缓存、失效重登、BlockTime 退避；HTTP 302 不跟随、错误日志不输出账号密码、session ID 或请求 URL。固件/硬件差异仍需实际验证。
 
 ## 配置与安装
