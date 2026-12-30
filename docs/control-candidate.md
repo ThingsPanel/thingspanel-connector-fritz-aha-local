@@ -47,3 +47,8 @@ Exact candidate commit `a6ea46b1e6ea94b8ddc33f372b9ff3bed4ac7e0e`: https://githu
 
 ### Successful stock candidate run 52277105082
 Exact source 4de37638b51d54d16041441cd7289ab8d4d21fea; attempt 1, SUCCESS, artifact acceptance.txt SHA256 657f7bd7b5f06f98ed1e764947be38b6e106901575e640ab692ccf39575ae849. All five profiles monitored and full authorized DECT 200 native command, independent readback, telemetry current/history, duplicate, cross-binding, foreign tenant, mismatch failure, revoke, scoped broker and unbind gates passed. DECT 210 served as denied binding; not positive platform control evidence. Fixture CA added only in disposable stock CI layer; no real hardware tested. v1.0.2 packaging now targets approved 1.0.1 compatibility UID/GID 65534:65534 and exact registry-pulled candidate image with distinct fixture CA overlay acceptance before official release.
+
+
+## 2026-12-31 补充模型范围
+
+前述记录中 DECT 210 仅作为未授权绑定，是当时的平台测试范围。现已使用正式 1.0.2 同一原始镜像（仅隔离测试 CA 叠层）完成 DECT 210 明确授权的正向原生命令、独立读回、数据监测，以及拒绝、跨租户、撤权与解绑的合成平台验收；详见 [实际验收记录](acceptance.md)。DECT 200 原有批准范围不变；测试中的未授权 DECT 200 是独立绑定的默认拒绝负例。真机/现场负载未验收。未更改产品镜像、正式目录或市场元数据。
