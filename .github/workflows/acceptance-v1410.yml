@@ -6,6 +6,12 @@ on:
         description: Exact published test candidate OCI index digest (sha256:...)
         required: false
         type: string
+      positive_model:
+        description: Exact synthetic AHA switch model for positive control
+        required: false
+        type: choice
+        options: ['200', '210']
+        default: '200'
 permissions:
   contents: read
 jobs:
@@ -14,6 +20,7 @@ jobs:
     timeout-minutes: 50
     env:
       TP819_PROJECT: tp819-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      TP819_P017_CONTROL_MODEL: ${{ inputs.positive_model }}
       TP819_CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -28,7 +35,7 @@ jobs:
           # identities must also be owned by root for cap_drop: ALL containers.
           # Use the disposable runner's root install path, not permissive chmod.
           rc=0
-          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_CANDIDATE_DIGEST=$TP819_CANDIDATE_DIGEST" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
+          sudo env "PATH=$PATH" "GITHUB_ACTIONS=$GITHUB_ACTIONS" "RUNNER_OS=$RUNNER_OS" "RUNNER_ARCH=$RUNNER_ARCH" "RUNNER_TEMP=$RUNNER_TEMP" "TP819_PROJECT=$TP819_PROJECT" "TP819_LAB_DIR=$TP819_LAB_DIR" "TP819_EVIDENCE=$TP819_EVIDENCE" "TP819_CANDIDATE_DIGEST=$TP819_CANDIDATE_DIGEST" "TP819_P017_CONTROL_MODEL=$TP819_P017_CONTROL_MODEL" "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory "GIT_CONFIG_VALUE_0=$PWD" bash ci/v1410/run.sh || rc=$?
           # Hand only the sanitized artifact and its directories back to runner.
           if sudo test -f "$TP819_EVIDENCE/acceptance.txt"; then
             sudo chown "$(id -u):$(id -g)" "$(dirname "$TP819_LAB_DIR")" "$TP819_EVIDENCE" "$TP819_EVIDENCE/acceptance.txt"

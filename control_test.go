@@ -14,6 +14,7 @@ import (
 func controlFixture(state string) string {
 	return `<devicelist><device identifier="08761 1234567" manufacturer="AVM" productname="FRITZ!DECT 200" functionbitmask="896"><present>1</present><txbusy>0</txbusy><switch><state>` + state + `</state><lock>0</lock><devicelock>0</devicelock></switch></device></devicelist>`
 }
+func model210(s string) string { return strings.ReplaceAll(s, "FRITZ!DECT 200", "FRITZ!DECT 210") }
 func TestControlVendorAckAndIndependentIdentityReadback(t *testing.T) {
 	for _, tc := range []struct {
 		name, start, want, ack, after string
@@ -24,6 +25,10 @@ func TestControlVendorAckAndIndependentIdentityReadback(t *testing.T) {
 	}{
 		{"on", "0", "1", "1", "1", nil, nil, 1, 2, true},
 		{"off", "1", "0", "0", "0", nil, nil, 1, 2, true},
+		{"DECT 210 on", "0", "1", "1", "1", model210, model210, 1, 2, true},
+		{"DECT 210 off", "1", "0", "0", "0", model210, model210, 1, 2, true},
+		{"DECT 210 readback wrong model", "0", "1", "1", "1", model210, func(s string) string { return strings.ReplaceAll(s, "FRITZ!DECT 200", "FRITZ!Smart Energy 250") }, 1, 2, false},
+		{"DECT 210 mismatch", "0", "1", "1", "0", model210, model210, 1, 2, false},
 		{"ack wrong", "0", "1", "0", "1", nil, nil, 1, 1, false},
 		{"ack malformed", "0", "1", "1x", "1", nil, nil, 1, 1, false},
 		{"ack unauthorized", "0", "1", "inval", "1", nil, nil, 1, 1, false},

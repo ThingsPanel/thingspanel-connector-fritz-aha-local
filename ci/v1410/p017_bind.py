@@ -30,6 +30,11 @@ assert re.fullmatch('[0-9a-f]{16}',sid) and sid!='0000000000000000'
 tree=ET.fromstring(fixture('/webservices/homeautoswitch.lua?'+urllib.parse.urlencode({'switchcmd':'getdevicelistinfos','sid':sid})))
 assert tree.tag=='devicelist' and len(tree.findall('device'))==2
 assert all(d.findtext('switch/state')=='0' for d in tree.findall('device'))
+model=os.environ.get('TP819_P017_CONTROL_MODEL','200')
+assert model in ('200','210')
+expected={'087611234567':'FRITZ!DECT '+model,'087610000000':'FRITZ!DECT '+('210' if model=='200' else '200')}
+assert {d.attrib['identifier'].replace(' ',''):d.attrib['productname'] for d in tree.findall('device')}==expected
+assert all(d.attrib['manufacturer']=='AVM' and int(d.attrib['functionbitmask'])&(1<<9) for d in tree.findall('device'))
 done()
 mark('GLOBAL authenticated tenant init')
 admin,tenant=init()

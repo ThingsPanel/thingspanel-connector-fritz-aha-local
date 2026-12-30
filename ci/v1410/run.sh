@@ -45,6 +45,14 @@ PYDIAG
 trap finish EXIT
 note "P017 synthetic monitoring and control candidate platform acceptance: Linux x86_64 GitHub-hosted Docker Engine, no registry/market publication, synthetic fixtures only"
 note "source $(git rev-parse HEAD)"
+MODEL="${TP819_P017_CONTROL_MODEL:-200}"
+case "$MODEL" in
+  200) ;;
+  210) [[ "$GITHUB_REPOSITORY" == 'ThingsPanel/thingspanel-connector-fritz-aha-local' && "${TP819_CANDIDATE_DIGEST:-}" == 'sha256:d80a6da75e9f7c072e928a7cd33d6ffa00288d4fe0a705865006f9c4a06a0fa2' ]];;
+  *) exit 2;;
+esac
+export TP819_P017_CONTROL_MODEL="$MODEL"
+note "P017 positive fixture model DECT $MODEL; other model denied"
 note "installer v1.4.10 commit a2c8b50b8caea78b704056494ee2a0445151c03b (frontend 1.4.10; backend/encore/broker 1.4.9)"
 # codeload gzip bytes can differ across regions; verify the actual immutable Git
 # object and release tag, then archive just the verified tree.
@@ -171,6 +179,11 @@ c=i['Config']
 assert c['User']=='65534:65534' and c['Entrypoint']==['/app'] and not c.get('Labels') and not c.get('Volumes') and not c.get('OnBuild')
 PYSOURCE
 SOURCE_IMAGE_ID=$(docker image inspect "$TP819_PROJECT-p017:source" --format '{{.Id}}')
+if [[ "$MODEL" == 210 ]]; then
+  # Exact public signed 1.0.2 AMD64 config from catalog v114 (unchanged P017 entry).
+  [[ "$SOURCE_IMAGE_ID" == 'sha256:e215760d39cb2fce4ba330f1c4b68baae320c61cd7b2bf0392a828b75cb49740' ]]
+  note 'PASS DECT 210 mode exact signed 1.0.2 AMD64 config before fixture CA overlay'
+fi
 [[ "$SOURCE_IMAGE_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
 note "PASS source image config $SOURCE_IMAGE_ID explicit UID/GID 65534:65534 entrypoint /app"
 mkdir -m 700 "$BASE/private/fixture-tls" "$BASE/private/fixture-image"
@@ -216,7 +229,7 @@ step build-simulator env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpat
 step build-scoped-acl-probe env CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go -C "$REPO" build -trimpath -o "$BASE/private/p017-acl-probe" ./ci/v1410/aclprobe
 # Container runs nonroot, so make only binary and synthetic fixture directory readable. Mount the binary itself, not private root.
 chmod 755 "$BASE/private/simulator"
-step start-simulator docker run -d --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture-tls,target=/fixture-tls,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
+step start-simulator docker run -d --env "TP819_P017_CONTROL_MODEL=$MODEL" --name "$TP819_PROJECT-simulator" --network "${TP819_PROJECT}_thingspanel_network" --ip 172.31.219.240 --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges --mount "type=bind,source=$BASE/private/simulator,target=/app,readonly" --mount "type=bind,source=$BASE/private/fixture-tls,target=/fixture-tls,readonly" --entrypoint /app alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 step start-official-agent python3 tools/agent_host.py up --stack-dir "$PWD" --agent-dir "$PWD/.tp-agent" --agent-bin "$BASE/private/tp-agent-linux-amd64" --catalog "$BASE/private/catalog/plugin-catalog.json" --trust-root "$BASE/private/trust/lab-only-root.pem" --agent-image 'registry.cn-hangzhou.aliyuncs.com/thingspanel/thingspanel-go@sha256:eb1409e8804845420f634a74c314ffc6debd580e52c19d4e6ce8cb8d8e7b0281' --network "${TP819_PROJECT}_thingspanel_network" --defer-scope-watcher
 STAGE=actual-install
 # Capture only fixed, non-secret install fields even on a failing activation.

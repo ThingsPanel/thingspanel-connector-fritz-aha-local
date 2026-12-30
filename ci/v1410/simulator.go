@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 )
 
@@ -23,7 +24,19 @@ type fixtureAudit struct {
 	MismatchReadbacks    int  `json:"mismatch_readbacks"`
 }
 
+func fixtureModels(mode string) (string, string) {
+	switch mode {
+	case "", "200":
+		return "FRITZ!DECT 200", "FRITZ!DECT 210"
+	case "210":
+		return "FRITZ!DECT 210", "FRITZ!DECT 200"
+	default:
+		log.Fatal("unsupported fixture model")
+		return "", ""
+	}
+}
 func main() {
+	allowedModel, deniedModel := fixtureModels(os.Getenv("TP819_P017_CONTROL_MODEL"))
 	var mu sync.Mutex
 	sessions := map[string]bool{}
 	var sequence uint64
@@ -71,7 +84,7 @@ func main() {
 					audit.MismatchReadbacks++
 				}
 			}
-			fmt.Fprintf(w, `<devicelist><device identifier="08761 1234567" manufacturer="AVM" productname="FRITZ!DECT 200" functionbitmask="896"><name>Allowed fixture plug</name><present>1</present><txbusy>0</txbusy><switch><state>%d</state><lock>0</lock><devicelock>0</devicelock></switch><powermeter><power>0</power><energy>1200</energy><voltage>230000</voltage></powermeter><temperature><celsius>215</celsius></temperature></device><device identifier="08761 0000000" manufacturer="AVM" productname="FRITZ!DECT 210" functionbitmask="896"><name>Denied fixture plug</name><present>1</present><txbusy>0</txbusy><switch><state>%d</state><lock>0</lock><devicelock>0</devicelock></switch><powermeter><power>0</power><energy>1200</energy><voltage>230000</voltage></powermeter><temperature><celsius>215</celsius></temperature></device></devicelist>`, flag(audit.AllowedState), flag(audit.DeniedState))
+			fmt.Fprintf(w, `<devicelist><device identifier="08761 1234567" manufacturer="AVM" productname="%s" functionbitmask="896"><name>Allowed fixture plug</name><present>1</present><txbusy>0</txbusy><switch><state>%d</state><lock>0</lock><devicelock>0</devicelock></switch><powermeter><power>0</power><energy>1200</energy><voltage>230000</voltage></powermeter><temperature><celsius>215</celsius></temperature></device><device identifier="08761 0000000" manufacturer="AVM" productname="%s" functionbitmask="896"><name>Denied fixture plug</name><present>1</present><txbusy>0</txbusy><switch><state>%d</state><lock>0</lock><devicelock>0</devicelock></switch><powermeter><power>0</power><energy>1200</energy><voltage>230000</voltage></powermeter><temperature><celsius>215</celsius></temperature></device></devicelist>`, allowedModel, flag(audit.AllowedState), deniedModel, flag(audit.DeniedState))
 		case "setswitchon", "setswitchoff":
 			if r.TLS == nil {
 				http.Error(w, "fixture control requires TLS", 403)
